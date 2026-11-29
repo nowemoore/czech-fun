@@ -66,6 +66,11 @@
   .bar label { color:var(--mute); font-size:.85rem; }
   .bar input { font: inherit; width: 5.5em; padding: 8px; border:1px solid var(--line); border-radius:10px;
                text-transform: uppercase; letter-spacing: .12em; font-weight:700; text-align:center; }
+  .live { font-size:.75rem; color:var(--mute); }
+  .live::before { content:""; display:inline-block; width:.55em; height:.55em; border-radius:50%;
+                  background:var(--line); margin-right:4px; vertical-align:1px; }
+  .live.on { color:var(--ok); } .live.on::before { background:var(--ok); }
+  .live.off { color:var(--bad); } .live.off::before { background:var(--bad); }
   .seg { display:inline-flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; margin-left:auto; }
   .seg button { border:none; border-radius:0; padding:8px 12px; }
   .seg button.on { background:var(--ink); color:#fff; }
@@ -143,6 +148,8 @@
       <label for="code">Game</label>
       <input id="code" maxlength="6" autocomplete="off" spellcheck="false">
       <button id="newGame">New game</button>
+      <button id="invite">Invite</button>
+      <span class="live" id="live"></span>
       <div class="seg">
         <button data-view="team" class="on">Team</button>
         <button data-view="master">Spymaster</button>
@@ -174,6 +181,8 @@
 </dialog>
 
 <script src="data.js"></script>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const $ = id => document.getElementById(id);
 const store = {
@@ -309,8 +318,8 @@ function seedRng(str) {
 }
 
 function loadGame(code) {
-  code = (code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-  if (!code) return;
+  code = (code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  if (!code) return false;
   const rnd = seedRng(code);
   const words = shuffle(WORDS, rnd).slice(0, 25).map(w => w.word);
   const first = rnd() < 0.5 ? "r" : "b", second = first === "r" ? "b" : "r";
@@ -318,8 +327,87 @@ function loadGame(code) {
   game = { code, words, key, first, revealed: store.get("czfun.spy." + code) || [] };
   $("code").value = code;
   store.set("czfun.spycode", code);
+  const url = new URL(location.href);
+  url.searchParams.set("g", code);
+  history.replaceState(null, "", url);
+  renderSpy();
+  connect(code);
+  return true;
+}
+
+/* ---- Shared state (Supabase): revealed cards are synced between everyone on the same code ---- */
+const sb = (typeof SUPABASE_URL === "string" && SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+let channel = null, subscribed = false;
+
+function setLive(state) {
+  if (state === "ok") state = subscribed ? "on" : "off";   // a request succeeded: recover from a transient error
+  const el = $("live");
+  el.className = "live " + (state === "on" ? "on" : state === "off" ? "off" : "");
+  el.textContent = state === "on" ? "Live" : state === "off" ? "Offline" : state === "local" ? "This device only" : "Connecting…";
+}
+
+function applyRevealed(code, revealed) {
+  if (!game || game.code !== code) return;          // a late reply for a game we already left
+  game.revealed = (revealed || []).map(Number);
+  store.set("czfun.spy." + code, game.revealed);
   renderSpy();
 }
+
+async function fetchState(code) {
+  const { data, error } = await sb.from("spy_games").select("revealed").eq("code", code).maybeSingle();
+  if (error) { setLive("off"); return; }
+  setLive("ok");
+  applyRevealed(code, data ? data.revealed : []);
+}
+
+function connect(code) {
+  if (!sb) { setLive("local"); return; }
+  if (channel) { sb.removeChannel(channel); channel = null; }
+  subscribed = false;
+  setLive("connecting");
+  const ch = channel = sb.channel("spy:" + code)
+    .on("postgres_changes", { event: "*", schema: "public", table: "spy_games", filter: `code=eq.${code}` },
+        p => p.new && p.new.revealed && applyRevealed(code, p.new.revealed))
+    .subscribe(status => {
+      if (ch !== channel) return;                    // status from a channel we already replaced
+      if (status === "SUBSCRIBED") {
+        subscribed = true; setLive("on");
+        fetchState(code);                                 // catch up on anything missed while (re)connecting
+        setTimeout(() => ch === channel && fetchState(code), 4000); // change feed can take a few seconds to start delivering
+      }
+      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") { subscribed = false; setLive("off"); }
+    });
+}
+
+async function toggleCard(j) {
+  const code = game.code;
+  const at = game.revealed.indexOf(j);
+  if (at === -1) game.revealed.push(j); else game.revealed.splice(at, 1); // optimistic; tap again to undo a mis-tap
+  store.set("czfun.spy." + code, game.revealed);
+  renderSpy();
+  if (!sb) return;
+  const { data, error } = await sb.rpc("spy_toggle", { p_code: code, p_idx: j });
+  if (error) { setLive("off"); fetchState(code); return; }  // fall back to the server's view
+  setLive("ok");
+  applyRevealed(code, data);
+}
+
+// Phones suspend background tabs; resync when the game comes back into view.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && sb && game) fetchState(game.code); });
+
+async function invite() {
+  const link = location.origin + location.pathname + "?g=" + game.code;
+  const btn = $("invite");
+  if (navigator.share) {
+    try { await navigator.share({ title: "Word Spies", text: `Join my Word Spies game (code ${game.code})`, url: link }); return; }
+    catch (e) { if (e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(link); btn.textContent = "Link copied"; }
+  catch { prompt("Send this link to the other players:", link); }
+  setTimeout(() => { btn.textContent = "Invite"; }, 1800);
+}
+$("invite").onclick = invite;
 
 function newCode() { let c = ""; for (let k = 0; k < 4; k++) c += LETTERS[Math.floor(Math.random() * LETTERS.length)]; return c; }
 
@@ -345,11 +433,7 @@ function renderSpy() {
 $("grid").onclick = e => {
   const btn = e.target.closest("button");
   if (!btn || view !== "team") return;
-  const j = +btn.dataset.j;
-  const at = game.revealed.indexOf(j);
-  if (at === -1) game.revealed.push(j); else game.revealed.splice(at, 1); // tap again to undo a mis-tap
-  store.set("czfun.spy." + game.code, game.revealed);
-  renderSpy();
+  toggleCard(+btn.dataset.j);
 };
 
 function setView(v) {
@@ -383,8 +467,9 @@ $("code").onchange = () => { setView("team"); loadGame($("code").value); };
 
 /* ================= Boot ================= */
 start();
-loadGame(store.get("czfun.spycode") || newCode());
-showTab(store.get("czfun.tab") === "spy" ? "spy" : "quiz");
+const invited = new URLSearchParams(location.search).get("g");   // opened from an invite link
+loadGame(invited) || loadGame(store.get("czfun.spycode")) || loadGame(newCode());
+showTab(invited || store.get("czfun.tab") === "spy" ? "spy" : "quiz");
 </script>
 </body>
 </html>
