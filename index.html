@@ -32,6 +32,7 @@
     nav.tabs { flex:none; flex-direction:row; height:auto; position:static; padding:8px 12px;
                border-right:none; border-bottom:1px solid var(--line); }
     nav.tabs .brand { display:none; }
+    .app > main { width:100%; }   /* else the stacked main sizes to its content (up to 560px) and overflows */
   }
 
   /* gender quiz */
@@ -77,7 +78,12 @@
   .status .msg { color:var(--ink); }
   .grid { display:grid; grid-template-columns: repeat(5, 1fr); gap:6px; }
   .grid button { aspect-ratio: 4/3; padding: 4px; font-weight:600; font-size: clamp(.72rem, 2.6vw, .95rem);
-                 overflow-wrap:anywhere; line-height:1.15; border-radius:8px; transition: background .15s; }
+                 overflow-wrap:anywhere; line-height:1.15; border-radius:8px; transition: background .15s;
+                 font-family: "Charis SIL", "Doulos SIL", "Segoe UI", serif;   /* IPA, same as the quiz */
+                 -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; } /* press-and-hold shows the picture */
+  .peek { height:170px; margin-top:10px; display:flex; align-items:center; justify-content:center; }  /* picture area below the board */
+  .peek img { width:160px; height:160px; object-fit:contain; mix-blend-mode:multiply; border-radius:10px; }
+  .peek .hint { color:var(--mute); font-size:.85rem; }
   .grid button.k-r { background:var(--red); border-color:var(--red); color:#fff; }
   .grid button.k-b { background:var(--blue); border-color:var(--blue); color:#fff; }
   .grid button.k-n { background:var(--neutral); border-color:var(--neutral); color:var(--ink); }
@@ -201,6 +207,7 @@
         <span class="b" id="blueLeft"></span>
       </div>
       <div class="grid" id="grid"></div>
+      <div class="peek" id="peek"><img alt="" hidden><span class="hint" id="peekHint"></span></div>
       <div class="actions">
         <button id="endTurn" hidden>End turn</button>
         <button class="go" id="nextKeep" hidden>Next round</button>
@@ -220,7 +227,6 @@
 </div>
 
 <aside class="vote" id="vote" hidden aria-live="polite"></aside>
-
 <dialog id="spyDlg">
   <h3 id="spyDlgTitle">Become spymaster?</h3>
   <p>You'll see the key and won't be able to guess. The role is locked until the round is reset. Make sure no one on the guessing teams can see your screen.</p>
@@ -567,8 +573,12 @@ function render() {
     const tapped = g.revealed.includes(j);
     const colour = k ? k[j] : g.shown[j] !== "." ? g.shown[j] : "";
     const cls = [colour && "k-" + colour, k && tapped && "done", over && !tapped && "late"].filter(Boolean).join(" ");
-    return `<button data-j="${j}" class="${cls}">${esc(WORDS[wi] ? WORDS[wi].word : "?")}</button>`;
+    return `<button data-j="${j}" class="${cls}">${esc(WORDS[wi] ? WORDS[wi].ipa : "?")}</button>`;
   }).join("");
+  if (g.round !== preloadedRound) {                  // fetch this board's pictures so previews appear instantly
+    preloadedRound = g.round;
+    for (const wi of g.words) if (WORDS[wi]) new Image().src = WORDS[wi].img;
+  }
   $("legend").hidden = !k && !over;
 
   $("endTurn").hidden = !guess || left(g.turn === "r" ? "b" : "r") === 0;  // nobody to hand over to
@@ -595,9 +605,43 @@ function renderVote() {
 /* ---- actions ---- */
 $("grid").onclick = e => {
   const btn = e.target.closest("button");
+  if (held) { held = false; return; }               // that was a press-and-hold to see the picture, not a guess
   if (!btn || !canGuess() || game.revealed.includes(+btn.dataset.j)) return;
   act("ws_reveal", { p_idx: +btn.dataset.j });
 };
+
+/* ---- picture below the board: hover a card (mouse, pen, touchpad), or press and hold it (finger) ---- */
+let preloadedRound = 0, holdTimer = null, held = false;
+const touchOnly = matchMedia("(hover: none)").matches;
+const HINT = touchOnly ? "Press and hold a card to see its picture" : "Hover over a card to see its picture";
+function showPeek(btn) {
+  const w = game && WORDS[game.words[+btn.dataset.j]];
+  if (!w) return;
+  const img = $("peek").querySelector("img");
+  img.src = w.img;
+  img.hidden = false;
+  $("peekHint").hidden = true;
+}
+function hidePeek() {
+  clearTimeout(holdTimer);
+  $("peek").querySelector("img").hidden = true;
+  $("peekHint").hidden = false;
+}
+{
+  $("peekHint").textContent = HINT;
+  const grid = $("grid"), cardOf = e => e.target.closest && e.target.closest("#grid button");
+  grid.addEventListener("pointerover", e => { if (e.pointerType !== "touch" && cardOf(e)) showPeek(cardOf(e)); });
+  grid.addEventListener("pointerout", e => { if (e.pointerType !== "touch") hidePeek(); }); // pointerover re-shows on the next card
+  grid.addEventListener("pointerdown", e => {          // finger: hold to show; the picture stays until the next press
+    const b = cardOf(e);
+    if (e.pointerType !== "touch") return;
+    held = false;
+    hidePeek();
+    if (b) holdTimer = setTimeout(() => { held = true; showPeek(b); }, 400);
+  });
+  for (const ev of ["pointerup", "pointercancel"]) grid.addEventListener(ev, e => { if (e.pointerType === "touch") clearTimeout(holdTimer); });
+  grid.addEventListener("contextmenu", e => { if (cardOf(e)) e.preventDefault(); });  // Android long-press menu
+}
 $("endTurn").onclick = () => act("ws_end_turn");
 $("nextKeep").onclick = () => act("ws_next_round", { p_shuffle: false });
 $("nextShuffle").onclick = () => act("ws_next_round", { p_shuffle: true });
