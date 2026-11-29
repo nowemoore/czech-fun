@@ -9,6 +9,7 @@
           --ok:#1f8a4c; --okbg:#e3f4ea; --bad:#c0392b; --badbg:#fbe5e2; --accent:#2b4c7e;
           --red:#c4473b; --blue:#2f5d9e; --neutral:#d8ceb6; --assassin:#1c1c1c; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }   /* so display:flex rules don't override the hidden attribute */
   body { margin:0; background:var(--bg); color:var(--ink);
          font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 560px; margin: 0 auto; padding: 12px 16px 24px; }
@@ -71,9 +72,6 @@
                   background:var(--line); margin-right:4px; vertical-align:1px; }
   .live.on { color:var(--ok); } .live.on::before { background:var(--ok); }
   .live.off { color:var(--bad); } .live.off::before { background:var(--bad); }
-  .seg { display:inline-flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; margin-left:auto; }
-  .seg button { border:none; border-radius:0; padding:8px 12px; }
-  .seg button.on { background:var(--ink); color:#fff; }
   .status { display:flex; justify-content:space-between; align-items:center; font-weight:600; margin: 4px 0 10px; min-height:1.5em; }
   .status .r { color:var(--red); } .status .b { color:var(--blue); }
   .status .msg { color:var(--ink); }
@@ -88,8 +86,42 @@
   .grid.master button { cursor: default; }
   .legend { display:flex; gap:12px; justify-content:center; color:var(--mute); font-size:.8rem; margin-top:10px; }
   .legend i { display:inline-block; width:.8em; height:.8em; border-radius:2px; margin-right:4px; vertical-align:-1px; }
+  .grid.locked button { cursor: default; }
+  .grid button.late { opacity:.55; }                 /* round over: cards nobody tapped */
+  .go { background:var(--ink); color:#fff; border-color:var(--ink); }
 
-  /* friction popup */
+  /* teams, actions, joining */
+  .join { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:24px 0; }
+  .join label { color:var(--mute); font-size:.85rem; }
+  .join input { font: inherit; flex:1; min-width:8em; padding:9px 10px; border:1px solid var(--line); border-radius:10px; }
+  .teams { display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px; }
+  .team { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:var(--card); }
+  .team.turn { border-width:2px; padding:7px 9px; }
+  .team.r.turn { border-color:var(--red); } .team.b.turn { border-color:var(--blue); }
+  .team h3 { margin:0 0 4px; font-size:.9rem; }
+  .team.r h3 { color:var(--red); } .team.b h3 { color:var(--blue); }
+  .team ul { list-style:none; margin:0; padding:0; font-size:.85rem; line-height:1.5; }
+  .team li small { color:var(--mute); }
+  .team li.away { color:var(--mute); }
+  .team li[data-me] { cursor:pointer; }
+  .team button { margin-top:6px; width:100%; padding:7px 10px; font-size:.85rem; font-weight:600; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:10px; }
+  .actions:not(:has(button:not([hidden]))) { display:none; }
+  .foot { text-align:center; margin-top:18px; }
+  button.link { border:none; background:none; color:var(--mute); text-decoration:underline; font-size:.8rem; padding:4px; }
+  #spyErr { text-align:center; color:var(--bad); }
+
+  /* reset vote: off to the side so it doesn't cover the board */
+  .vote { position:fixed; right:16px; bottom:16px; width:240px; z-index:10; background:var(--card);
+          border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:.85rem;
+          box-shadow: 0 6px 24px rgba(0,0,0,.15); }
+  .vote .wait { color:var(--mute); margin-top:6px; }
+  .vote .acts { display:flex; gap:6px; justify-content:flex-end; margin-top:10px; }
+  .vote .acts button { padding:6px 12px; }
+  @media (max-width: 640px) { .vote { right:8px; bottom:8px; width:min(240px, 70vw); } }
+  dialog .acts { flex-wrap:wrap; }
+
+  /* dialogs */
   dialog { border:none; border-radius:14px; padding:22px; max-width: 340px; width: calc(100% - 32px); }
   dialog::backdrop { background: rgba(0,0,0,.55); }
   dialog h3 { margin:0 0 8px; }
@@ -150,33 +182,61 @@
       <button id="newGame">New game</button>
       <button id="invite">Invite</button>
       <span class="live" id="live"></span>
-      <div class="seg">
-        <button data-view="team" class="on">Team</button>
-        <button data-view="master">Spymaster</button>
+    </div>
+
+    <form class="join" id="joinBox" hidden>
+      <label for="nameIn">Your name</label>
+      <input id="nameIn" maxlength="20" autocomplete="nickname" required>
+      <button class="go" id="joinBtn">Join game</button>
+    </form>
+
+    <div id="board" hidden>
+      <div class="teams">
+        <div class="team r" id="teamR"></div>
+        <div class="team b" id="teamB"></div>
       </div>
+      <div class="status">
+        <span class="r" id="redLeft"></span>
+        <span class="msg" id="spyMsg"></span>
+        <span class="b" id="blueLeft"></span>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="actions">
+        <button id="endTurn" hidden>End turn</button>
+        <button class="go" id="nextKeep" hidden>Next round</button>
+        <button id="nextShuffle" hidden>Next round, shuffle teams</button>
+      </div>
+      <div class="legend" id="legend" hidden>
+        <span><i style="background:var(--red)"></i>Red</span>
+        <span><i style="background:var(--blue)"></i>Blue</span>
+        <span><i style="background:var(--neutral)"></i>Bystander</span>
+        <span><i style="background:var(--assassin)"></i>Assassin</span>
+      </div>
+      <div class="foot"><button class="link" id="resetBtn">Reset round…</button></div>
     </div>
-    <div class="status">
-      <span class="r" id="redLeft"></span>
-      <span class="msg" id="spyMsg"></span>
-      <span class="b" id="blueLeft"></span>
-    </div>
-    <div class="grid" id="grid"></div>
-    <div class="legend" id="legend" hidden>
-      <span><i style="background:var(--red)"></i>Red</span>
-      <span><i style="background:var(--blue)"></i>Blue</span>
-      <span><i style="background:var(--neutral)"></i>Bystander</span>
-      <span><i style="background:var(--assassin)"></i>Assassin</span>
-    </div>
+    <div class="note" id="spyErr"></div>
   </div>
 </main>
 </div>
 
-<dialog id="friction">
-  <h3>Spymasters only</h3>
-  <p>This view shows the secret key: which words belong to which team. Make sure no one on the guessing team can see your screen.</p>
+<aside class="vote" id="vote" hidden aria-live="polite"></aside>
+
+<dialog id="spyDlg">
+  <h3 id="spyDlgTitle">Become spymaster?</h3>
+  <p>You'll see the key and won't be able to guess. The role is locked until the round is reset. Make sure no one on the guessing teams can see your screen.</p>
   <div class="acts">
-    <button id="fCancel">Cancel</button>
-    <button class="go" id="fGo" disabled>Show key</button>
+    <button id="spyNo">Cancel</button>
+    <button class="go" id="spyYes">Become spymaster</button>
+  </div>
+</dialog>
+
+<dialog id="resetDlg">
+  <h3>Reset this round?</h3>
+  <p>Everyone else in the game has to agree. The board changes and spymasters are up for nomination again.</p>
+  <div class="acts">
+    <button id="resetNo">Cancel</button>
+    <button id="resetShuffle">Shuffle teams</button>
+    <button class="go" id="resetKeep">Keep teams</button>
   </div>
 </dialog>
 
@@ -195,7 +255,7 @@ function showTab(t) {
   document.querySelectorAll("nav.tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
   $("tab-quiz").hidden = t !== "quiz";
   $("tab-spy").hidden = t !== "spy";
-  if (t !== "spy") setView("team");      // never leave the key showing in the background
+  if (t === "spy" && !spyStarted) { spyStarted = true; openGame(initialCode()); } // join only when someone opens Word Spies
   store.set("czfun.tab", t);
 }
 document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -306,101 +366,281 @@ document.addEventListener("keydown", e => {
 });
 
 /* ================= Word Spies ================= */
-// Same game code => same board + key on every device, so the spymaster can use their own phone.
+// The server (supabase/schema.sql) owns the board, key, teams, spymasters, turns and reset votes,
+// and enforces every rule. This page renders the game and asks the server to make moves.
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ";
-let game = null, view = "team";
+const TEAM = { r: "Red", b: "Blue" };
+const BEAT_MS = 20000;   // heartbeat; the server treats players seen in the last 60 s as active
 
-function seedRng(str) {
-  let h = 2166136261;
-  for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return () => { h |= 0; h = (h + 0x6D2B79F5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-
-function loadGame(code) {
-  code = (code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
-  if (!code) return false;
-  const rnd = seedRng(code);
-  const words = shuffle(WORDS, rnd).slice(0, 25).map(w => w.word);
-  const first = rnd() < 0.5 ? "r" : "b", second = first === "r" ? "b" : "r";
-  const key = shuffle([...Array(9).fill(first), ...Array(8).fill(second), ...Array(7).fill("n"), "a"], rnd);
-  game = { code, words, key, first, revealed: store.get("czfun.spy." + code) || [] };
-  $("code").value = code;
-  store.set("czfun.spycode", code);
-  const url = new URL(location.href);
-  url.searchParams.set("g", code);
-  history.replaceState(null, "", url);
-  renderSpy();
-  connect(code);
-  return true;
-}
-
-/* ---- Shared state (Supabase): revealed cards are synced between everyone on the same code ---- */
 const sb = (typeof SUPABASE_URL === "string" && SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase)
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
-let channel = null, subscribed = false;
+
+let uid = null;                     // this browser's anonymous Supabase user id
+let code = null;                    // current game code
+let game = null, players = [];      // ws_games row, ws_players rows
+let active = new Set();             // user ids seen in the last minute
+let key = null, keyRound = 0;       // the key, if we are a spymaster (fetched per round)
+let channel = null, subscribed = false, beat = null, spyStarted = false;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const cleanCode = c => String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+function newCode() { let c = ""; for (let k = 0; k < 4; k++) c += LETTERS[Math.floor(Math.random() * LETTERS.length)]; return c; }
 
 function setLive(state) {
   if (state === "ok") state = subscribed ? "on" : "off";   // a request succeeded: recover from a transient error
   const el = $("live");
   el.className = "live " + (state === "on" ? "on" : state === "off" ? "off" : "");
-  el.textContent = state === "on" ? "Live" : state === "off" ? "Offline" : state === "local" ? "This device only" : "Connecting…";
+  el.textContent = state === "on" ? "Live" : state === "off" ? "Offline" : "Connecting…";
 }
 
-function applyRevealed(code, revealed) {
-  if (!game || game.code !== code) return;          // a late reply for a game we already left
-  game.revealed = (revealed || []).map(Number);
-  store.set("czfun.spy." + code, game.revealed);
-  renderSpy();
+function showErr(msg) {
+  $("spyErr").textContent = msg || "";
+  clearTimeout(showErr.t);
+  if (msg) showErr.t = setTimeout(() => { $("spyErr").textContent = ""; }, 5000);
 }
 
-async function fetchState(code) {
-  const { data, error } = await sb.from("spy_games").select("revealed").eq("code", code).maybeSingle();
-  if (error) { setLive("off"); return; }
+// Call a game action on the server. Errors are the rule messages from schema.sql.
+async function act(fn, args = {}) {
+  const { data, error } = await sb.rpc(fn, { p_code: code, ...args });
+  if (error) { showErr(error.message); return null; }
+  showErr("");
   setLive("ok");
-  applyRevealed(code, data ? data.revealed : []);
+  refresh();
+  return data;
 }
 
-function connect(code) {
-  if (!sb) { setLive("local"); return; }
+async function ensureAuth() {
+  if (uid) return uid;
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) return (uid = session.user.id);
+  const { data, error } = await sb.auth.signInAnonymously();
+  if (error) throw error;
+  return (uid = data.user.id);
+}
+
+/* ---- joining and leaving ---- */
+async function openGame(c) {
+  c = cleanCode(c);
+  if (!c) return;
+  leaveGame();
+  code = c;
+  $("code").value = c;
+  store.set("czfun.spycode", c);
+  const url = new URL(location.href);
+  url.searchParams.set("g", c);
+  history.replaceState(null, "", url);
+
+  if (!sb) { setLive("off"); showErr("Word Spies needs a Supabase project: fill in config.js."); return; }
+  const name = store.get("czfun.name");
+  if (!name) { $("joinBox").hidden = false; $("nameIn").focus(); return; }
+  await join(name);
+}
+
+function leaveGame() {
   if (channel) { sb.removeChannel(channel); channel = null; }
+  clearInterval(beat); beat = null;
+  code = null; game = null; players = []; active = new Set(); key = null; keyRound = 0; subscribed = false;
+  $("board").hidden = true; $("joinBox").hidden = true; $("vote").hidden = true;
+}
+
+async function join(name) {
+  const c = code;
+  $("joinBox").hidden = true;
+  setLive("connecting");
+  try { await ensureAuth(); }
+  catch (e) { setLive("off"); showErr("Couldn't sign in: " + e.message); return; }
+  const { error } = await sb.rpc("ws_join", { p_code: c, p_name: name, p_word_count: WORDS.length });
+  if (c !== code) return;                              // switched games meanwhile
+  if (error) { setLive("off"); showErr(error.message); return; }
+  subscribe(c);
+  await heartbeat();
+  await refresh();
+  if (c === code && !beat) beat = setInterval(heartbeat, BEAT_MS);
+}
+
+function subscribe(c) {
   subscribed = false;
   setLive("connecting");
-  const ch = channel = sb.channel("spy:" + code)
-    .on("postgres_changes", { event: "*", schema: "public", table: "spy_games", filter: `code=eq.${code}` },
-        p => p.new && p.new.revealed && applyRevealed(code, p.new.revealed))
+  const ch = channel = sb.channel("ws:" + c)
+    .on("postgres_changes", { event: "*", schema: "public", table: "ws_games", filter: `code=eq.${c}` }, () => refresh())
     .subscribe(status => {
-      if (ch !== channel) return;                    // status from a channel we already replaced
+      if (ch !== channel) return;                      // status from a channel we already replaced
       if (status === "SUBSCRIBED") {
         subscribed = true; setLive("on");
-        fetchState(code);                                 // catch up on anything missed while (re)connecting
-        setTimeout(() => ch === channel && fetchState(code), 4000); // change feed can take a few seconds to start delivering
+        refresh();                                     // catch up on anything missed while (re)connecting
+        setTimeout(() => ch === channel && refresh(), 4000); // change feed can take a few seconds to start delivering
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+        subscribed = false; setLive("off");
       }
-      else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") { subscribed = false; setLive("off"); }
     });
 }
 
-async function toggleCard(j) {
-  const code = game.code;
-  const at = game.revealed.indexOf(j);
-  if (at === -1) game.revealed.push(j); else game.revealed.splice(at, 1); // optimistic; tap again to undo a mis-tap
-  store.set("czfun.spy." + code, game.revealed);
-  renderSpy();
-  if (!sb) return;
-  const { data, error } = await sb.rpc("spy_toggle", { p_code: code, p_idx: j });
-  if (error) { setLive("off"); fetchState(code); return; }  // fall back to the server's view
-  setLive("ok");
-  applyRevealed(code, data);
+async function heartbeat() {
+  const c = code;
+  if (!c || !uid) return;
+  const { data, error } = await sb.rpc("ws_heartbeat", { p_code: c });
+  if (c !== code || error) return;
+  active = new Set(data || []);
+  render();
 }
 
-// Phones suspend background tabs; resync when the game comes back into view.
-document.addEventListener("visibilitychange", () => { if (!document.hidden && sb && game) fetchState(game.code); });
+// Fetch the game and players. Bursts of change events collapse into one fetch at a time.
+let refreshing = null, refreshAgain = false;
+function refresh() {
+  if (!code || !uid) return Promise.resolve();
+  if (refreshing) { refreshAgain = true; return refreshing; }
+  refreshing = (async () => {
+    do {
+      refreshAgain = false;
+      const c = code;
+      const [g, p] = await Promise.all([
+        sb.from("ws_games").select("*").eq("code", c).maybeSingle(),
+        sb.from("ws_players").select("user_id,name,team").eq("code", c).order("joined_at"),
+      ]);
+      if (c !== code) { refreshAgain = !!code; continue; }
+      if (g.error || p.error) { setLive("off"); continue; }
+      setLive("ok");
+      const known = new Set(players.map(x => x.user_id));
+      game = g.data; players = p.data || [];
+      for (const x of players) if (!known.has(x.user_id)) active.add(x.user_id); // just joined, so active; next heartbeat confirms
+      await loadKey();
+      render();
+    } while (refreshAgain);
+  })().finally(() => { refreshing = null; });
+  return refreshing;
+}
+
+const mySpy = () => !!game && !!uid && (game.red_spy === uid || game.blue_spy === uid);
+const myTeam = () => (players.find(p => p.user_id === uid) || {}).team;
+
+async function loadKey() {
+  if (!game || game.status !== "play" || !mySpy() || (key && keyRound === game.round)) return;
+  const { data, error } = await sb.rpc("ws_key", { p_code: game.code });
+  if (!error && data) { key = data.key; keyRound = data.round; }
+}
+
+/* ---- rendering ---- */
+// Cards a team still has to find: its total minus the ones actually tapped.
+function left(t) {
+  const total = t === game.first ? 9 : 8;
+  return total - game.revealed.filter(j => game.shown[j] === t).length;
+}
+
+function canGuess() {
+  const g = game;
+  return !!g && g.status === "play" && !!g.red_spy && !!g.blue_spy && !mySpy() && myTeam() === g.turn;
+}
+
+function render() {
+  const g = game;
+  if (!g) return;
+  $("board").hidden = false;
+  const over = g.status === "over", spy = mySpy(), mine = myTeam(), guess = canGuess();
+  const k = spy && !over && key && keyRound === g.round ? key : null;
+
+  for (const t of ["r", "b"]) {
+    const spyId = t === "r" ? g.red_spy : g.blue_spy;
+    const items = players.filter(p => p.team === t).map(p => {
+      const me = p.user_id === uid, away = !active.has(p.user_id);
+      const tags = [p.user_id === spyId && "spymaster", me && "you", away && "away"].filter(Boolean);
+      return `<li class="${away ? "away" : ""}"${me ? ' data-me="1" title="Change your name"' : ""}>` +
+             `${p.user_id === spyId ? "★ " : ""}${esc(p.name)}${tags.length ? ` <small>(${tags.join(", ")})</small>` : ""}</li>`;
+    }).join("");
+    const el = $(t === "r" ? "teamR" : "teamB");
+    el.classList.toggle("turn", !over && g.turn === t);
+    const label = over || g.turn !== t ? "" : g.red_spy && g.blue_spy ? " · guessing" : " · goes first";
+    el.innerHTML = `<h3>${TEAM[t]}${label}</h3>` +
+      `<ul>${items || '<li class="away">No players yet</li>'}</ul>` +
+      (!over && !spyId && mine === t ? '<button data-spy="1">Become Spymaster</button>' : "");
+  }
+
+  const r = left("r"), b = left("b");
+  $("redLeft").textContent = r === 0 ? "Red finished!" : `Red ${r}`;
+  $("blueLeft").textContent = b === 0 ? "Blue finished!" : `Blue ${b}`;
+  $("spyMsg").textContent =
+    over ? (g.assassin_by ? `Assassin found ${TEAM[g.assassin_by]}!` : "Round over")
+    : !g.red_spy || !g.blue_spy ? "Waiting for spymasters"
+    : `${TEAM[g.turn]}'s turn${guess ? ": your guess" : ""}`;
+
+  $("grid").className = "grid" + (k ? " master" : "") + (guess ? "" : " locked");
+  $("grid").innerHTML = g.words.map((wi, j) => {
+    const tapped = g.revealed.includes(j);
+    const colour = k ? k[j] : g.shown[j] !== "." ? g.shown[j] : "";
+    const cls = [colour && "k-" + colour, k && tapped && "done", over && !tapped && "late"].filter(Boolean).join(" ");
+    return `<button data-j="${j}" class="${cls}">${esc(WORDS[wi] ? WORDS[wi].word : "?")}</button>`;
+  }).join("");
+  $("legend").hidden = !k && !over;
+
+  $("endTurn").hidden = !guess || left(g.turn === "r" ? "b" : "r") === 0;  // nobody to hand over to
+  $("nextKeep").hidden = $("nextShuffle").hidden = !over;
+  $("resetBtn").hidden = over;
+  renderVote();
+}
+
+// Reset vote: a small panel at the side, only while a vote is open.
+function renderVote() {
+  const v = $("vote"), g = game;
+  if (!g || !g.reset_by || g.status !== "play") { v.hidden = true; return; }
+  const nameOf = id => (players.find(p => p.user_id === id) || {}).name || "Someone";
+  const what = g.reset_shuffle ? "reset the round and shuffle teams" : "reset the round (keep teams)";
+  const mineProposal = g.reset_by === uid, agreed = g.reset_votes.includes(uid);
+  const waiting = players.filter(p => active.has(p.user_id) && !g.reset_votes.includes(p.user_id)).map(p => esc(p.name));
+  v.innerHTML = `<b>${mineProposal ? "You want" : esc(nameOf(g.reset_by)) + " wants"} to ${what}.</b>` + (agreed
+    ? `<div class="wait">Waiting for: ${waiting.join(", ") || "…"}</div>
+       <div class="acts"><button data-vote="0">${mineProposal ? "Cancel" : "Withdraw"}</button></div>`
+    : `<div class="acts"><button data-vote="0">Disagree</button><button class="go" data-vote="1">Agree</button></div>`);
+  v.hidden = false;
+}
+
+/* ---- actions ---- */
+$("grid").onclick = e => {
+  const btn = e.target.closest("button");
+  if (!btn || !canGuess() || game.revealed.includes(+btn.dataset.j)) return;
+  act("ws_reveal", { p_idx: +btn.dataset.j });
+};
+$("endTurn").onclick = () => act("ws_end_turn");
+$("nextKeep").onclick = () => act("ws_next_round", { p_shuffle: false });
+$("nextShuffle").onclick = () => act("ws_next_round", { p_shuffle: true });
+
+for (const id of ["teamR", "teamB"]) $(id).onclick = e => {
+  if (e.target.closest("[data-spy]")) {
+    $("spyDlgTitle").textContent = `Become ${TEAM[myTeam()]}'s spymaster?`;
+    $("spyDlg").showModal();
+  } else if (e.target.closest("li[data-me]")) rename();
+};
+$("spyNo").onclick = () => $("spyDlg").close();
+$("spyYes").onclick = () => { $("spyDlg").close(); act("ws_become_spymaster"); };
+
+$("resetBtn").onclick = () => $("resetDlg").showModal();
+$("resetNo").onclick = () => $("resetDlg").close();
+$("resetKeep").onclick = () => { $("resetDlg").close(); act("ws_propose_reset", { p_shuffle: false }); };
+$("resetShuffle").onclick = () => { $("resetDlg").close(); act("ws_propose_reset", { p_shuffle: true }); };
+$("vote").onclick = e => {
+  const b = e.target.closest("[data-vote]");
+  if (b) act("ws_vote_reset", { p_agree: b.dataset.vote === "1" });
+};
+
+$("joinBox").onsubmit = e => {
+  e.preventDefault();
+  const n = $("nameIn").value.trim().slice(0, 20);
+  if (!n) return;
+  store.set("czfun.name", n);
+  join(n);
+};
+
+function rename() {
+  const n = (prompt("Your name", store.get("czfun.name") || "") || "").trim().slice(0, 20);
+  if (!n) return;
+  store.set("czfun.name", n);
+  act("ws_join", { p_name: n, p_word_count: WORDS.length });
+}
 
 async function invite() {
-  const link = location.origin + location.pathname + "?g=" + game.code;
+  if (!code) return;
+  const link = location.origin + location.pathname + "?g=" + code;
   const btn = $("invite");
   if (navigator.share) {
-    try { await navigator.share({ title: "Word Spies", text: `Join my Word Spies game (code ${game.code})`, url: link }); return; }
+    try { await navigator.share({ title: "Word Spies", text: `Join my Word Spies game (code ${code})`, url: link }); return; }
     catch (e) { if (e.name === "AbortError") return; }
   }
   try { await navigator.clipboard.writeText(link); btn.textContent = "Link copied"; }
@@ -408,67 +648,18 @@ async function invite() {
   setTimeout(() => { btn.textContent = "Invite"; }, 1800);
 }
 $("invite").onclick = invite;
+$("newGame").onclick = () => openGame(newCode());
+$("code").onchange = () => openGame($("code").value);
 
-function newCode() { let c = ""; for (let k = 0; k < 4; k++) c += LETTERS[Math.floor(Math.random() * LETTERS.length)]; return c; }
-
-function renderSpy() {
-  const g = game, master = view === "master";
-  const left = t => g.key.filter((k, j) => k === t && !g.revealed.includes(j)).length;
-  const r = left("r"), b = left("b");
-  const assassin = g.revealed.some(j => g.key[j] === "a");
-  $("redLeft").textContent = `Red ${r}`;
-  $("blueLeft").textContent = `Blue ${b}`;
-  $("spyMsg").textContent = assassin ? "Assassin found!" : r === 0 ? "Red wins!" : b === 0 ? "Blue wins!"
-    : `${g.first === "r" ? "Red" : "Blue"} goes first`;
-
-  $("grid").className = "grid" + (master ? " master" : "");
-  $("grid").innerHTML = g.words.map((w, j) => {
-    const shown = master || g.revealed.includes(j);
-    const cls = [shown ? "k-" + g.key[j] : "", master && g.revealed.includes(j) ? "done" : ""].join(" ").trim();
-    return `<button data-j="${j}" class="${cls}">${w}</button>`;
-  }).join("");
-  $("legend").hidden = !master;
-}
-
-$("grid").onclick = e => {
-  const btn = e.target.closest("button");
-  if (!btn || view !== "team") return;
-  toggleCard(+btn.dataset.j);
-};
-
-function setView(v) {
-  view = v;
-  document.querySelectorAll(".seg button").forEach(b => b.classList.toggle("on", b.dataset.view === v));
-  if (game) renderSpy();
-}
-
-// Friction: confirm + 3-second countdown before the key is shown
-let fTimer = null;
-function askSpymaster() {
-  const go = $("fGo"); let n = 3;
-  go.disabled = true; go.textContent = `Show key (${n})`;
-  clearInterval(fTimer);
-  fTimer = setInterval(() => {
-    n--; if (n > 0) { go.textContent = `Show key (${n})`; return; }
-    clearInterval(fTimer); go.disabled = false; go.textContent = "Show key";
-  }, 1000);
-  $("friction").showModal();
-}
-$("fCancel").onclick = () => { clearInterval(fTimer); $("friction").close(); };
-$("fGo").onclick = () => { $("friction").close(); setView("master"); };
-$("friction").addEventListener("close", () => clearInterval(fTimer));
-document.querySelectorAll(".seg button").forEach(b => b.onclick = () => {
-  if (b.dataset.view === view) return;
-  b.dataset.view === "master" ? askSpymaster() : setView("team");
+// Phones suspend background tabs; resync when the game comes back into view.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && code && uid) { heartbeat(); refresh(); }
 });
-
-$("newGame").onclick = () => { setView("team"); loadGame(newCode()); };
-$("code").onchange = () => { setView("team"); loadGame($("code").value); };
 
 /* ================= Boot ================= */
 start();
-const invited = new URLSearchParams(location.search).get("g");   // opened from an invite link
-loadGame(invited) || loadGame(store.get("czfun.spycode")) || loadGame(newCode());
+const invited = cleanCode(new URLSearchParams(location.search).get("g"));   // opened from an invite link
+const initialCode = () => invited || cleanCode(store.get("czfun.spycode")) || newCode();
 showTab(invited || store.get("czfun.tab") === "spy" ? "spy" : "quiz");
 </script>
 </body>
