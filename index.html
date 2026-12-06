@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Czech Fun</title>
+<title>Bohemian Quest</title>
 <style>
   :root { --bg:#f6f5f2; --card:#fff; --ink:#1c1c1c; --mute:#777; --line:#ddd;
           --ok:#1f8a4c; --okbg:#e3f4ea; --bad:#c0392b; --badbg:#fbe5e2; --accent:#2b4c7e;
@@ -17,6 +17,8 @@
   h1 span { color: var(--mute); font-weight: 400; }
   button { font: inherit; cursor: pointer; border-radius: 10px; border:1px solid var(--line); background:#fff; padding:10px 16px; color: inherit; }
   button:disabled { cursor: default; }
+  button:has(> svg) { display:inline-flex; align-items:center; justify-content:center; gap:7px; }
+  button > svg { width:1.05em; height:1.05em; flex:none; }
 
   /* left-hand menu */
   .app { display:flex; min-height:100vh; }
@@ -38,9 +40,10 @@
   /* gender quiz */
   .card { text-align:center; }
   #quiz .card img { width: min(100%, 300px, 34vh); aspect-ratio:1; object-fit:contain; border-radius:10px; mix-blend-mode: multiply; }
-  .ipa { font-size: 1.6rem; margin: 6px 0 8px; font-family: "Charis SIL","Doulos SIL","Segoe UI",serif; }
+  .ipaRow { display:flex; align-items:center; justify-content:center; gap:10px; margin: 6px 0 8px; }
+  .ipa { font-size: 1.6rem; font-family: "Charis SIL","Doulos SIL","Segoe UI",serif; }
   .word { font-size: 1.2rem; font-weight:600; min-height: 1.5em; }
-  .say { background: var(--accent); color:#fff; border-color: var(--accent); }
+  .say { width:36px; height:36px; padding:0; border-radius:50%; background: var(--accent); color:#fff; border-color: var(--accent); flex:none; }
   .opts { display:grid; grid-template-columns: repeat(3,1fr); gap:10px; margin-top:10px; }
   .opts button { padding: 14px 6px; font-weight:600; }
   .opts button.ok { background:var(--okbg); border-color:var(--ok); color:var(--ok); }
@@ -73,21 +76,28 @@
                   background:var(--line); margin-right:4px; vertical-align:1px; }
   .live.on { color:var(--ok); } .live.on::before { background:var(--ok); }
   .live.off { color:var(--bad); } .live.off::before { background:var(--bad); }
-  .status { display:flex; justify-content:space-between; align-items:center; font-weight:600; margin: 4px 0 10px; min-height:1.5em; }
-  .status .r { color:var(--red); } .status .b { color:var(--blue); }
-  .status .msg { color:var(--ink); }
   .grid { display:grid; grid-template-columns: repeat(5, 1fr); gap:6px; }
-  .grid button { aspect-ratio: 4/3; padding: 4px; font-weight:600; font-size: clamp(.72rem, 2.6vw, .95rem);
-                 overflow-wrap:anywhere; line-height:1.15; border-radius:8px; transition: background .15s;
+  /* each card flips: picture on the front, IPA on the back (hover, or press and hold on touch) */
+  .grid button { aspect-ratio: 4/3; padding:0; border:none; background:none; border-radius:8px; perspective: 700px;
+                 font-weight:600; font-size: clamp(.72rem, 2.6vw, .95rem); overflow-wrap:anywhere; line-height:1.15;
                  font-family: "Charis SIL", "Doulos SIL", "Segoe UI", serif;   /* IPA, same as the quiz */
-                 -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; } /* press-and-hold shows the picture */
-  .peek { height:170px; margin-top:10px; display:flex; align-items:center; justify-content:center; }  /* picture area below the board */
-  .peek img { width:160px; height:160px; object-fit:contain; mix-blend-mode:multiply; border-radius:10px; }
-  .peek .hint { color:var(--mute); font-size:.85rem; }
-  .grid button.k-r { background:var(--red); border-color:var(--red); color:#fff; }
-  .grid button.k-b { background:var(--blue); border-color:var(--blue); color:#fff; }
-  .grid button.k-n { background:var(--neutral); border-color:var(--neutral); color:var(--ink); }
-  .grid button.k-a { background:var(--assassin); border-color:var(--assassin); color:#fff; }
+                 -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+  .grid .in { position:relative; display:block; width:100%; height:100%; transition: transform .35s ease; transform-style: preserve-3d; }
+  .grid .f, .grid .bk { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:4px;
+                        border-radius:8px; border:1px solid var(--line); background:#fff;
+                        backface-visibility:hidden; -webkit-backface-visibility:hidden; transition: background .15s; }
+  .grid .bk { transform: rotateY(180deg); }
+  .grid .f img { max-width:100%; max-height:100%; object-fit:contain; mix-blend-mode:multiply; }
+  @media (hover: hover) { .grid button:hover .in { transform: rotateY(180deg); } }
+  .grid button.flip .in { transform: rotateY(180deg); }
+  .grid button.k-r .f { border:4px solid var(--red); }      /* picture side: card colour as a frame */
+  .grid button.k-b .f { border:4px solid var(--blue); }
+  .grid button.k-n .f { border:4px solid var(--neutral); }
+  .grid button.k-a .f { border:4px solid var(--assassin); }
+  .grid button.k-r .bk { background:var(--red); border-color:var(--red); color:#fff; }   /* IPA side: solid colour */
+  .grid button.k-b .bk { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .grid button.k-n .bk { background:var(--neutral); border-color:var(--neutral); color:var(--ink); }
+  .grid button.k-a .bk { background:var(--assassin); border-color:var(--assassin); color:#fff; }
   .grid.master button.done { opacity:.35; text-decoration: line-through; }
   .grid.master button { cursor: default; }
   .legend { display:flex; gap:12px; justify-content:center; color:var(--mute); font-size:.8rem; margin-top:10px; }
@@ -101,6 +111,30 @@
   .join label { color:var(--mute); font-size:.85rem; }
   .join input { font: inherit; flex:1; min-width:8em; padding:9px 10px; border:1px solid var(--line); border-radius:10px; }
   .teams { display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px; }
+
+  /* Word Spies layout: board on the left, controls in a column beside it */
+  main:has(#tab-spy:not([hidden])) { max-width: 1120px; }
+  .spy { display:flex; gap:24px; align-items:flex-start; }
+  .boardCol { flex:1; min-width:0; max-width: 760px; }
+  .side { flex: 0 0 320px; position:sticky; top:12px; }
+  .side .top { margin-bottom:12px; }
+  .side .teams { grid-template-columns: 1fr 1fr; }
+  .team { transition: opacity .2s, background .2s, box-shadow .2s; }
+  .team h3 { display:flex; justify-content:space-between; align-items:baseline; gap:6px; }
+  .team.r.turn { background:#fbeeec; box-shadow: 0 0 0 4px rgba(196,71,59,.18); }   /* whose turn: lit up */
+  .team.b.turn { background:#edf2f9; box-shadow: 0 0 0 4px rgba(47,93,158,.18); }
+  .teams:has(.turn) .team:not(.turn) { opacity:.5; }                                  /* the other team: dimmed */
+  .claim { width:100%; margin:0 0 10px; font-weight:600; }
+  .side .actions { justify-content:flex-start; margin:0 0 12px; }
+  .side .actions button { flex:1; }
+  .side .legend { justify-content:flex-start; flex-wrap:wrap; }
+  .tools { display:flex; gap:8px; margin-top:16px; }
+  .tools button { flex:1; padding:9px 6px; font-size:.85rem; white-space:nowrap; }
+  @media (max-width: 900px) {            /* narrow screens: controls back above the board */
+    .spy { flex-direction:column; align-items:stretch; }
+    .boardCol { order:1; max-width:none; }
+    .side { position:static; flex:none; }
+  }
   .team { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:var(--card); }
   .team.turn { border-width:2px; padding:7px 9px; }
   .team.r.turn { border-color:var(--red); } .team.b.turn { border-color:var(--blue); }
@@ -113,7 +147,6 @@
   .team button { margin-top:6px; width:100%; padding:7px 10px; font-size:.85rem; font-weight:600; }
   .actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:10px; }
   .actions:not(:has(button:not([hidden]))) { display:none; }
-  .foot { text-align:center; margin-top:18px; }
   button.link { border:none; background:none; color:var(--mute); text-decoration:underline; font-size:.8rem; padding:4px; }
   #spyErr { text-align:center; color:var(--bad); }
 
@@ -140,7 +173,7 @@
 <body>
 <div class="app">
 <nav class="tabs">
-  <div class="brand">Czech Fun</div>
+  <div class="brand">Bohemian Quest</div>
   <button data-tab="quiz">Gender quiz</button>
   <button data-tab="spy">Word Spies</button>
 </nav>
@@ -149,11 +182,13 @@
   <!-- ===== Gender quiz ===== -->
   <div id="tab-quiz">
     <section id="quiz">
-      <h1>Czech gender quiz <span id="progress"></span></h1>
+      <h1>Gender quiz <span id="progress"></span></h1>
       <div class="card">
         <img id="pic" alt="">
-        <div class="ipa" id="ipa"></div>
-        <button class="say" id="say">🔊 Pronounce</button>
+        <div class="ipaRow">
+          <span class="ipa" id="ipa"></span>
+          <button class="say" id="say" data-icon="sound" title="Pronounce" aria-label="Pronounce"></button>
+        </div>
         <div class="note" id="voiceNote"></div>
         <div class="word" id="word"></div>
         <div class="opts">
@@ -161,7 +196,7 @@
           <button data-g="f">Feminine</button>
           <button data-g="n">Neuter</button>
         </div>
-        <button class="next" id="next">Next →</button>
+        <button class="next" id="next" data-icon-end="chevron"><span>Next</span></button>
       </div>
     </section>
 
@@ -175,25 +210,26 @@
         <table id="matrix"></table>
         <h2>All 20</h2>
         <div class="list" id="list"></div>
-        <button class="next" style="margin-top:20px" id="again">New round of 20</button>
+        <button class="next" style="margin-top:20px" id="again" data-icon="play"><span>New round of 20</span></button>
       </div>
     </section>
   </div>
 
   <!-- ===== Word Spies ===== -->
   <div id="tab-spy" hidden>
-    <div class="bar">
+   <div class="spy">
+    <div class="boardCol" id="boardCol" hidden><div class="grid" id="grid"></div></div>
+    <div class="side">
+    <div class="bar top">
       <label for="code">Game</label>
       <input id="code" maxlength="6" autocomplete="off" spellcheck="false">
-      <button id="newGame">New game</button>
-      <button id="invite">Invite</button>
       <span class="live" id="live"></span>
     </div>
 
     <form class="join" id="joinBox" hidden>
       <label for="nameIn">Your name</label>
       <input id="nameIn" maxlength="20" autocomplete="nickname" required>
-      <button class="go" id="joinBtn">Join game</button>
+      <button class="go" id="joinBtn" data-icon="join"><span>Join game</span></button>
     </form>
 
     <div id="board" hidden>
@@ -201,17 +237,11 @@
         <div class="team r" id="teamR"></div>
         <div class="team b" id="teamB"></div>
       </div>
-      <div class="status">
-        <span class="r" id="redLeft"></span>
-        <span class="msg" id="spyMsg"></span>
-        <span class="b" id="blueLeft"></span>
-      </div>
-      <div class="grid" id="grid"></div>
-      <div class="peek" id="peek"><img alt="" hidden><span class="hint" id="peekHint"></span></div>
+      <button class="claim" id="claimSpy" data-icon="eye" hidden><span>Claim spymaster</span></button>
       <div class="actions">
-        <button id="endTurn" hidden>End turn</button>
-        <button class="go" id="nextKeep" hidden>Next round</button>
-        <button id="nextShuffle" hidden>Next round, shuffle teams</button>
+        <button class="go" id="endTurn" data-icon="skip" hidden><span>End turn</span></button>
+        <button class="go" id="nextKeep" data-icon="play" hidden><span>Next round</span></button>
+        <button id="nextShuffle" data-icon="shuffle" hidden><span>Next round, shuffle teams</span></button>
       </div>
       <div class="legend" id="legend" hidden>
         <span><i style="background:var(--red)"></i>Red</span>
@@ -219,20 +249,27 @@
         <span><i style="background:var(--neutral)"></i>Bystander</span>
         <span><i style="background:var(--assassin)"></i>Assassin</span>
       </div>
-      <div class="foot"><button class="link" id="resetBtn">Reset round…</button></div>
     </div>
     <div class="note" id="spyErr"></div>
+
+    <div class="tools">
+      <button id="invite" data-icon="invite"><span>Invite</span></button>
+      <button id="newGame" data-icon="plus"><span>New game</span></button>
+      <button id="resetBtn" data-icon="reset" hidden><span>Reset round</span></button>
+    </div>
+    </div>
+   </div>
   </div>
 </main>
 </div>
 
 <aside class="vote" id="vote" hidden aria-live="polite"></aside>
 <dialog id="spyDlg">
-  <h3 id="spyDlgTitle">Become spymaster?</h3>
+  <h3 id="spyDlgTitle">Claim spymaster?</h3>
   <p>You'll see the key and won't be able to guess. The role is locked until the round is reset. Make sure no one on the guessing teams can see your screen.</p>
   <div class="acts">
     <button id="spyNo">Cancel</button>
-    <button class="go" id="spyYes">Become spymaster</button>
+    <button class="go" id="spyYes">Claim spymaster</button>
   </div>
 </dialog>
 
@@ -251,6 +288,22 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 const $ = id => document.getElementById(id);
+
+const ICONS = {
+  chevron: '<polyline points="9 18 15 12 9 6"/>',
+  play:    '<polygon points="6 4 20 12 6 20 6 4"/>',
+  join:    '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>',
+  eye:     '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  skip:    '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>',
+  shuffle: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>',
+  invite:  '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>',
+  plus:    '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  sound:   '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+  reset:   '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+};
+const svg = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+document.querySelectorAll("[data-icon]").forEach(b => b.insertAdjacentHTML("afterbegin", svg(b.dataset.icon)));      // leading icon
+document.querySelectorAll("[data-icon-end]").forEach(b => b.insertAdjacentHTML("beforeend", svg(b.dataset.iconEnd))); // trailing chevron
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
@@ -266,17 +319,20 @@ function showTab(t) {
 }
 document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
+// Verbs = words without a gender whose form is an infinitive (-t / -ct, optionally "se"/"si").
+// Sent to the server so each Word Spies board is about half verbs, half nouns.
+const VERBS = WORDS.flatMap((w, i) => !w.g && /(t|ct)( s[ei])?$/.test(w.word) ? [i] : []);
+
 /* ================= Gender quiz ================= */
 const N = 20;
 const NAMES = { m: "Masculine", f: "Feminine", n: "Neuter" };
-const SPEAK = { tchor: "tchoř" }; // file spells it without the háček; speak the real word
 
 let round = [], i = 0, answers = [];
 
 function shuffle(a, rnd = Math.random) { a = a.slice(); for (let k = a.length - 1; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)); [a[k], a[j]] = [a[j], a[k]]; } return a; }
 
 function start() {
-  round = shuffle(WORDS).slice(0, N); i = 0; answers = [];
+  round = shuffle(WORDS.filter(w => w.g)).slice(0, N); i = 0; answers = [];   // words without a gender (verbs) stay out
   $("results").hidden = true; $("quiz").hidden = false;
   show();
 }
@@ -287,7 +343,7 @@ function show() {
   $("pic").src = w.img;
   $("ipa").textContent = w.ipa;
   $("word").textContent = "";
-  $("next").textContent = i === N - 1 ? "See results →" : "Next →";
+  $("next").querySelector("span").textContent = i === N - 1 ? "See results" : "Next";
   $("next").disabled = true;
   document.querySelectorAll(".opts button").forEach(b => { b.disabled = false; b.className = ""; });
   if (round[i + 1]) new Image().src = round[i + 1].img; // preload
@@ -354,7 +410,7 @@ function say() {
   if (!("speechSynthesis" in window)) { $("voiceNote").textContent = "Speech not supported in this browser."; return; }
   if (!czVoice) { pickVoice(); if (!czVoice) return; } // never fall back to an English voice
   const w = round[i];
-  const u = new SpeechSynthesisUtterance(SPEAK[w.word] || w.word);
+  const u = new SpeechSynthesisUtterance(w.word);
   u.lang = "cs-CZ"; u.rate = 0.85; u.voice = czVoice;
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
@@ -406,8 +462,18 @@ function showErr(msg) {
 }
 
 // Call a game action on the server. Errors are the rule messages from schema.sql.
+// Server not yet updated to take the verb list? Join the old way (boards just won't be half verbs).
+async function rpc(fn, args) {
+  let res = await sb.rpc(fn, args);
+  if (res.error && fn === "ws_join" && "p_verbs" in args && /schema cache|ws_join/.test(res.error.message)) {
+    const { p_verbs, ...old } = args;
+    res = await sb.rpc(fn, old);
+  }
+  return res;
+}
+
 async function act(fn, args = {}) {
-  const { data, error } = await sb.rpc(fn, { p_code: code, ...args });
+  const { data, error } = await rpc(fn, { p_code: code, ...args });
   if (error) { showErr(error.message); return null; }
   showErr("");
   setLive("ok");
@@ -446,7 +512,7 @@ function leaveGame() {
   if (channel) { sb.removeChannel(channel); channel = null; }
   clearInterval(beat); beat = null;
   code = null; game = null; players = []; active = new Set(); key = null; keyRound = 0; subscribed = false;
-  $("board").hidden = true; $("joinBox").hidden = true; $("vote").hidden = true;
+  $("board").hidden = $("boardCol").hidden = $("resetBtn").hidden = true; $("joinBox").hidden = true; $("vote").hidden = true;
 }
 
 async function join(name) {
@@ -455,7 +521,7 @@ async function join(name) {
   setLive("connecting");
   try { await ensureAuth(); }
   catch (e) { setLive("off"); showErr("Couldn't sign in: " + e.message); return; }
-  const { error } = await sb.rpc("ws_join", { p_code: c, p_name: name, p_word_count: WORDS.length });
+  const { error } = await rpc("ws_join", { p_code: c, p_name: name, p_word_count: WORDS.length, p_verbs: VERBS });
   if (c !== code) return;                              // switched games meanwhile
   if (error) { setLive("off"); showErr(error.message); return; }
   subscribe(c);
@@ -540,7 +606,7 @@ function canGuess() {
 function render() {
   const g = game;
   if (!g) return;
-  $("board").hidden = false;
+  $("board").hidden = $("boardCol").hidden = false;
   const over = g.status === "over", spy = mySpy(), mine = myTeam(), guess = canGuess();
   const k = spy && !over && key && keyRound === g.round ? key : null;
 
@@ -554,26 +620,22 @@ function render() {
     }).join("");
     const el = $(t === "r" ? "teamR" : "teamB");
     el.classList.toggle("turn", !over && g.turn === t);
-    const label = over || g.turn !== t ? "" : g.red_spy && g.blue_spy ? " · guessing" : " · goes first";
-    el.innerHTML = `<h3>${TEAM[t]}${label}</h3>` +
-      `<ul>${items || '<li class="away">No players yet</li>'}</ul>` +
-      (!over && !spyId && mine === t ? '<button data-spy="1">Become Spymaster</button>' : "");
+    el.innerHTML = `<h3>${TEAM[t]}</h3>` +
+      `<ul>${items || '<li class="away">No players yet</li>'}</ul>`;
   }
-
-  const r = left("r"), b = left("b");
-  $("redLeft").textContent = r === 0 ? "Red finished!" : `Red ${r}`;
-  $("blueLeft").textContent = b === 0 ? "Blue finished!" : `Blue ${b}`;
-  $("spyMsg").textContent =
-    over ? (g.assassin_by ? `Assassin found ${TEAM[g.assassin_by]}!` : "Round over")
-    : !g.red_spy || !g.blue_spy ? "Waiting for spymasters"
-    : `${TEAM[g.turn]}'s turn${guess ? ": your guess" : ""}`;
+  const mySpyId = mine === "r" ? g.red_spy : mine === "b" ? g.blue_spy : null;
+  $("claimSpy").hidden = over || !mine || !!mySpyId;   // one button under both teams, while your team has no spymaster
+  if (mine) $("claimSpy").querySelector("span").textContent = `Claim spymaster for team ${TEAM[mine]}`;
 
   $("grid").className = "grid" + (k ? " master" : "") + (guess ? "" : " locked");
   $("grid").innerHTML = g.words.map((wi, j) => {
     const tapped = g.revealed.includes(j);
     const colour = k ? k[j] : g.shown[j] !== "." ? g.shown[j] : "";
-    const cls = [colour && "k-" + colour, k && tapped && "done", over && !tapped && "late"].filter(Boolean).join(" ");
-    return `<button data-j="${j}" class="${cls}">${esc(WORDS[wi] ? WORDS[wi].ipa : "?")}</button>`;
+    const cls = [colour && "k-" + colour, k && tapped && "done", over && !tapped && "late", j === flipped && "flip"].filter(Boolean).join(" ");
+    const w = WORDS[wi];
+    return `<button data-j="${j}" class="${cls}"><span class="in">` +
+      `<span class="f">${w ? `<img src="${w.img}" alt="">` : "?"}</span>` +
+      `<span class="bk">${esc(w ? w.ipa : "?")}</span></span></button>`;
   }).join("");
   if (g.round !== preloadedRound) {                  // fetch this board's pictures so previews appear instantly
     preloadedRound = g.round;
@@ -610,34 +672,21 @@ $("grid").onclick = e => {
   act("ws_reveal", { p_idx: +btn.dataset.j });
 };
 
-/* ---- picture below the board: hover a card (mouse, pen, touchpad), or press and hold it (finger) ---- */
-let preloadedRound = 0, holdTimer = null, held = false;
-const touchOnly = matchMedia("(hover: none)").matches;
-const HINT = touchOnly ? "Press and hold a card to see its picture" : "Hover over a card to see its picture";
-function showPeek(btn) {
-  const w = game && WORDS[game.words[+btn.dataset.j]];
-  if (!w) return;
-  const img = $("peek").querySelector("img");
-  img.src = w.img;
-  img.hidden = false;
-  $("peekHint").hidden = true;
-}
-function hidePeek() {
+/* ---- card flips to its IPA: hover (mouse, pen, touchpad) is pure CSS; finger = press and hold ---- */
+let preloadedRound = 0, holdTimer = null, held = false, flipped = -1;  // flipped: card index held open on touch
+function unflip() {
   clearTimeout(holdTimer);
-  $("peek").querySelector("img").hidden = true;
-  $("peekHint").hidden = false;
+  flipped = -1;
+  document.querySelectorAll("#grid button.flip").forEach(b => b.classList.remove("flip"));
 }
 {
-  $("peekHint").textContent = HINT;
   const grid = $("grid"), cardOf = e => e.target.closest && e.target.closest("#grid button");
-  grid.addEventListener("pointerover", e => { if (e.pointerType !== "touch" && cardOf(e)) showPeek(cardOf(e)); });
-  grid.addEventListener("pointerout", e => { if (e.pointerType !== "touch") hidePeek(); }); // pointerover re-shows on the next card
-  grid.addEventListener("pointerdown", e => {          // finger: hold to show; the picture stays until the next press
+  grid.addEventListener("pointerdown", e => {          // finger: hold to flip; it stays flipped until the next press
     const b = cardOf(e);
     if (e.pointerType !== "touch") return;
     held = false;
-    hidePeek();
-    if (b) holdTimer = setTimeout(() => { held = true; showPeek(b); }, 400);
+    unflip();
+    if (b) holdTimer = setTimeout(() => { held = true; flipped = +b.dataset.j; b.classList.add("flip"); }, 400);
   });
   for (const ev of ["pointerup", "pointercancel"]) grid.addEventListener(ev, e => { if (e.pointerType === "touch") clearTimeout(holdTimer); });
   grid.addEventListener("contextmenu", e => { if (cardOf(e)) e.preventDefault(); });  // Android long-press menu
@@ -646,12 +695,11 @@ $("endTurn").onclick = () => act("ws_end_turn");
 $("nextKeep").onclick = () => act("ws_next_round", { p_shuffle: false });
 $("nextShuffle").onclick = () => act("ws_next_round", { p_shuffle: true });
 
-for (const id of ["teamR", "teamB"]) $(id).onclick = e => {
-  if (e.target.closest("[data-spy]")) {
-    $("spyDlgTitle").textContent = `Become ${TEAM[myTeam()]}'s spymaster?`;
-    $("spyDlg").showModal();
-  } else if (e.target.closest("li[data-me]")) rename();
+$("claimSpy").onclick = () => {
+  $("spyDlgTitle").textContent = `Claim spymaster for team ${TEAM[myTeam()]}?`;
+  $("spyDlg").showModal();
 };
+for (const id of ["teamR", "teamB"]) $(id).onclick = e => { if (e.target.closest("li[data-me]")) rename(); };
 $("spyNo").onclick = () => $("spyDlg").close();
 $("spyYes").onclick = () => { $("spyDlg").close(); act("ws_become_spymaster"); };
 
@@ -676,7 +724,7 @@ function rename() {
   const n = (prompt("Your name", store.get("czfun.name") || "") || "").trim().slice(0, 20);
   if (!n) return;
   store.set("czfun.name", n);
-  act("ws_join", { p_name: n, p_word_count: WORDS.length });
+  act("ws_join", { p_name: n, p_word_count: WORDS.length, p_verbs: VERBS });
 }
 
 async function invite() {
@@ -687,9 +735,9 @@ async function invite() {
     try { await navigator.share({ title: "Word Spies", text: `Join my Word Spies game (code ${code})`, url: link }); return; }
     catch (e) { if (e.name === "AbortError") return; }
   }
-  try { await navigator.clipboard.writeText(link); btn.textContent = "Link copied"; }
+  try { await navigator.clipboard.writeText(link); btn.querySelector("span").textContent = "Link copied"; }
   catch { prompt("Send this link to the other players:", link); }
-  setTimeout(() => { btn.textContent = "Invite"; }, 1800);
+  setTimeout(() => { btn.querySelector("span").textContent = "Invite"; }, 1800);
 }
 $("invite").onclick = invite;
 $("newGame").onclick = () => openGame(newCode());

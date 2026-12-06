@@ -52,6 +52,9 @@ create table if not exists public.ws_keys (
   key  text not null check (key ~ '^[rbna]{25}$')
 );
 
+-- Which WORDS indexes are verbs, as sent by the newest client; lets each board be ~half verbs.
+alter table public.ws_games add column if not exists verbs smallint[] not null default '{}';
+
 alter table public.ws_games   enable row level security;
 alter table public.ws_players enable row level security;
 alter table public.ws_keys    enable row level security;
@@ -99,11 +102,23 @@ create or replace function ws_private.new_round(p_code text, p_shuffle boolean) 
 language plpgsql set search_path = '' as $$
 declare
   n int; f text; w smallint[]; k text; flip int := floor(random() * 2)::int;
+  v smallint[]; hv int;
 begin
-  select word_count into n from public.ws_games where code = p_code;
+  select word_count, verbs into n, v from public.ws_games where code = p_code;
+  v := array(select distinct x from unnest(v) as x where x between 0 and n - 1);
   f := case when random() < 0.5 then 'r' else 'b' end;
-  select array_agg(i::smallint) into w
-    from (select i from generate_series(0, n - 1) as i order by random() limit 25) s;
+  if cardinality(v) >= 13 and n - cardinality(v) >= 13 then   -- about half verbs, half nouns
+    hv := 12 + floor(random() * 2)::int;                       -- 12 or 13 verbs
+    select array_agg(i order by random()) into w from (
+      (select i from unnest(v) as i order by random() limit hv)
+      union all
+      (select i::smallint from generate_series(0, n - 1) as i
+        where not (i::smallint = any (v)) order by random() limit 25 - hv)
+    ) s;
+  else                                                         -- not enough of one kind: any 25
+    select array_agg(i::smallint) into w
+      from (select i from generate_series(0, n - 1) as i order by random() limit 25) s;
+  end if;
   select string_agg(x, '' order by random()) into k
     from unnest(array_fill(f, array[9]) || array_fill(ws_private.other(f), array[8])
                 || array_fill('n'::text, array[7]) || array['a'::text]) as x;
@@ -147,7 +162,11 @@ revoke all on all functions in schema ws_private from public, anon, authenticate
 
 -- ---------------------------------------------------------------- player actions
 -- Join (creating the game if needed) or rename yourself. New players go on the smaller active team.
-create or replace function public.ws_join(p_code text, p_name text, p_word_count int) returns void
+-- p_verbs: WORDS indexes that are verbs. The newest client (largest word list) wins, and an
+-- existing game grows to the larger list, so words added to the doc reach old games next round.
+drop function if exists public.ws_join(text, text, int);
+create or replace function public.ws_join(p_code text, p_name text, p_word_count int, p_verbs smallint[] default null)
+returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   uid uuid := auth.uid(); nm text := btrim(p_name); created text; nr int; nb int; t text;
@@ -157,8 +176,16 @@ begin
   if nm is null or char_length(nm) not between 1 and 20 then raise exception 'Name must be 1-20 characters'; end if;
   if p_word_count is null or p_word_count not between 25 and 5000 then raise exception 'Invalid word count'; end if;
 
-  insert into public.ws_games (code, word_count) values (p_code, p_word_count)
+  if cardinality(p_verbs) > 5000 then raise exception 'Invalid verb list'; end if;
+
+  insert into public.ws_games (code, word_count, verbs) values (p_code, p_word_count, coalesce(p_verbs, '{}'))
   on conflict (code) do nothing returning code into created;
+  if created is null then
+    update public.ws_games set
+      verbs = case when p_verbs is not null and p_word_count >= word_count then p_verbs else verbs end,
+      word_count = greatest(word_count, p_word_count)
+    where code = p_code;
+  end if;
   if created is not null then perform ws_private.new_round(p_code, false); end if;
 
   perform 1 from public.ws_games where code = p_code for update;   -- serialise joins so teams stay balanced
@@ -318,12 +345,12 @@ begin
 end $$;
 
 revoke all on function
-  public.ws_join(text, text, int), public.ws_heartbeat(text), public.ws_become_spymaster(text),
+  public.ws_join(text, text, int, smallint[]), public.ws_heartbeat(text), public.ws_become_spymaster(text),
   public.ws_key(text), public.ws_reveal(text, int), public.ws_end_turn(text),
   public.ws_next_round(text, boolean), public.ws_propose_reset(text, boolean), public.ws_vote_reset(text, boolean)
 from public, anon;
 grant execute on function
-  public.ws_join(text, text, int), public.ws_heartbeat(text), public.ws_become_spymaster(text),
+  public.ws_join(text, text, int, smallint[]), public.ws_heartbeat(text), public.ws_become_spymaster(text),
   public.ws_key(text), public.ws_reveal(text, int), public.ws_end_turn(text),
   public.ws_next_round(text, boolean), public.ws_propose_reset(text, boolean), public.ws_vote_reset(text, boolean)
 to authenticated;
